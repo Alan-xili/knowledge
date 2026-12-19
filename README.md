@@ -84,3 +84,5 @@ IndexedDB 是浏览器阶段的本地存储实现，不是未来 Windows/Android
 ## GitHub 部署说明
 
 可以把完整源码推送到 GitHub 作为项目仓库。当前 AI 服务依赖 Node.js 本机后端，数据默认保存在浏览器 IndexedDB，因此 GitHub Pages 不能直接运行完整应用。需要公开演示时，应另行部署支持 Node.js 的服务端并配置 Supabase；不要把 AI API Key 或 Supabase service_role key 放入前端或仓库。
+
+本机 Git 初始化、三次迭代提交和远程仓库发布步骤见 [GitHub 发布说明](docs/github-publishing.md) 和 [三次修改记录](docs/github-iterations.md)。

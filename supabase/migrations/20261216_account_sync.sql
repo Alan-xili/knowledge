@@ -33,6 +33,7 @@ create policy own_update on public.knowledge_cards for update using (auth.uid() 
 create policy own_delete on public.knowledge_cards for delete using (auth.uid() = user_id);
 create policy own_select on public.review_records for select using (auth.uid() = user_id);
 create policy own_insert on public.review_records for insert with check (auth.uid() = user_id);
+revoke update, delete on public.review_records from authenticated;
 create policy own_select on public.courses for select using (auth.uid() = user_id);
 create policy own_insert on public.courses for insert with check (auth.uid() = user_id);
 create policy own_update on public.courses for update using (auth.uid() = user_id) with check (auth.uid() = user_id);

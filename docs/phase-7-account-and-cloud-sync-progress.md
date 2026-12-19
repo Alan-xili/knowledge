@@ -34,9 +34,13 @@
 
 - `npm.cmd run build` 通过。
 - `npm.cmd run test:server` 15/15 通过。
-- Edge 浏览器实际完成本机账号注册、登录并进入学习工作台。登录后显示用户名 `demo_user`，知识卡和复习页面可访问。
-- 本机模式的退出登录流程已在同一浏览器回归。真实 Supabase 用户 A/B 隔离仍需配置 Supabase 后测试，不能伪造通过。
+- Edge 浏览器实际完成本机账号注册、登录并进入学习工作台。单独浏览器上下文完成账号 A/B 注册、登录、退出；A 写入 1 条本地卡片后，B 数据库计数为 0，重新登录 A 后该条仍在。页面错误数为 0。
+- 真实 Supabase 用户 A/B RLS 隔离仍需配置 Supabase 后测试，不能伪造通过。
 
 ## 当前限制
 
 本机模式没有跨设备同步和邮箱找回密码。云端 Storage 图片同步还未接入，当前云端同步覆盖知识卡、复习记录、课程和标签。Supabase 未配置时个人中心显示“当前为本机模式”。
+
+## GitHub 三次实际迭代
+
+三次迭代和提交号见 [docs/github-iterations.md](github-iterations.md)。`npm.cmd run build` 通过，服务端测试 15/15。GitHub 远程仓库尚未创建，推送步骤见 [docs/github-publishing.md](github-publishing.md)。
