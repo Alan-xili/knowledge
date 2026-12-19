@@ -24,9 +24,11 @@ export interface Repository {
   listTags(): Promise<Tag[]>; saveTag(name: string): Promise<void>
   saveReview(record: ReviewRecord, updatedCard: KnowledgeCard): Promise<void>; listReviews(): Promise<ReviewRecord[]>
   mergeCloudData(data: { cards: KnowledgeCard[]; reviews: ReviewRecord[]; courses: Course[]; tags: Tag[] }): Promise<void>
+  migrateLegacyData(): Promise<{ cards: number; reviews: number; courses: number; tags: number; posters: number; imported: boolean }>
 }
 const DB_VERSION = 3
 function dbName() { return 'zhiyi-ai-local' + (localStorage.getItem('zhiyi-active-user') ? '-' + localStorage.getItem('zhiyi-active-user') : '') }
+const LEGACY_DB = 'zhiyi-ai-local'
 type StoreName = 'cards' | 'courses' | 'tags' | 'reviews' | 'posters' | 'generations' | 'sources'
 function request<T>(value: IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
@@ -61,6 +63,26 @@ function openDb() {
     open.onsuccess = () => resolve(open.result)
     open.onerror = () => reject(open.error ?? new Error('无法打开本地数据库。'))
     open.onblocked = () => reject(new Error('数据库正在被另一个页面占用，请关闭其他知忆 AI 标签页后重试。'))
+  })
+}
+function openNamedDb(name: string) {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const open = indexedDB.open(name, DB_VERSION)
+    open.onupgradeneeded = () => {
+      const db = open.result
+      if (!db.objectStoreNames.contains('cards')) db.createObjectStore('cards', { keyPath: 'id' })
+      if (!db.objectStoreNames.contains('courses')) db.createObjectStore('courses', { keyPath: 'id' })
+      if (!db.objectStoreNames.contains('tags')) db.createObjectStore('tags', { keyPath: 'id' })
+      if (!db.objectStoreNames.contains('posters')) db.createObjectStore('posters', { keyPath: 'cardId' })
+      if (!db.objectStoreNames.contains('generations')) db.createObjectStore('generations', { keyPath: 'generationId' })
+      if (!db.objectStoreNames.contains('sources')) db.createObjectStore('sources', { keyPath: 'id' })
+      if (!db.objectStoreNames.contains('reviews')) {
+        const store = db.createObjectStore('reviews', { keyPath: 'id' })
+        store.createIndex('cardId', 'cardId'); store.createIndex('createdAt', 'createdAt')
+      }
+    }
+    open.onsuccess = () => resolve(open.result)
+    open.onerror = () => reject(open.error ?? new Error('无法打开本地数据库。'))
   })
 }
 async function readAll<T>(name: StoreName): Promise<T[]> {
@@ -192,5 +214,36 @@ export const repository: Repository = {
       for (const tag of data.tags) tx.objectStore('tags').put(tag)
       await transactionDone(tx)
     } finally { db.close() }
+  },
+  async migrateLegacyData() {
+    const activeUser = localStorage.getItem('zhiyi-active-user')
+    if (!activeUser || activeUser === LEGACY_DB) return { cards: 0, reviews: 0, courses: 0, tags: 0, posters: 0, imported: false }
+    const ownerKey = 'zhiyi-legacy-migration-owner'
+    const markerKey = 'zhiyi-legacy-migration-v1-' + activeUser
+    if (localStorage.getItem(ownerKey) && localStorage.getItem(ownerKey) !== activeUser) return { cards: 0, reviews: 0, courses: 0, tags: 0, posters: 0, imported: false }
+    if (localStorage.getItem(markerKey) === 'done') return { cards: 0, reviews: 0, courses: 0, tags: 0, posters: 0, imported: false }
+    const legacy = await openNamedDb(LEGACY_DB)
+    const current = await openDb()
+    try {
+      const names: StoreName[] = ['cards', 'courses', 'tags', 'reviews', 'posters', 'generations', 'sources']
+      const values = new Map<StoreName, unknown[]>()
+      for (const name of names) {
+        const tx = legacy.transaction(name, 'readonly')
+        values.set(name, await request(tx.objectStore(name).getAll()))
+        await transactionDone(tx)
+      }
+      const counts = { cards: values.get('cards')?.length ?? 0, reviews: values.get('reviews')?.length ?? 0, courses: values.get('courses')?.length ?? 0, tags: values.get('tags')?.length ?? 0, posters: values.get('posters')?.length ?? 0 }
+      if (!Object.values(counts).some(Boolean)) {
+        localStorage.setItem(markerKey, 'done')
+        if (!localStorage.getItem(ownerKey)) localStorage.setItem(ownerKey, activeUser)
+        return { ...counts, imported: false }
+      }
+      const tx = current.transaction(names, 'readwrite')
+      for (const name of names) for (const value of values.get(name) ?? []) tx.objectStore(name).put(value)
+      await transactionDone(tx)
+      localStorage.setItem(ownerKey, activeUser)
+      localStorage.setItem(markerKey, 'done')
+      return { ...counts, imported: true }
+    } finally { legacy.close(); current.close() }
   },
 }

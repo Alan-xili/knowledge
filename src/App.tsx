@@ -112,7 +112,15 @@ function Workspace() {
       setCards(nextCards); setReviews(nextReviews); setLoadError('')
     } catch (reason) { setLoadError(reason instanceof Error ? reason.message : '读取本地数据失败。') }
   }, [])
-  useEffect(() => { void refresh() }, [refresh])
+  useEffect(() => {
+    void (async () => {
+      try {
+        const migrated = await repository.migrateLegacyData()
+        if (migrated.imported) setSyncMessage(`已恢复本机旧数据：${migrated.cards} 张知识卡、${migrated.reviews} 条复习记录。`)
+      } catch { setSyncMessage('旧本机数据迁移失败，原始数据仍保留。') }
+      await refresh()
+    })()
+  }, [refresh])
   useEffect(() => {
     if (!auth.user || !isCloudReady()) return
     let cancelled = false
