@@ -1,0 +1,159 @@
+import { ArrowRight, BookOpen, FlaskConical } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Cloud } from './components/Cloud'
+import { repository } from './data/repository'
+import type { KnowledgeCard, ReviewRecord } from './data/models'
+import { getPage, pages } from './navigation'
+import { Dashboard } from './pages/Dashboard'
+import { Generate } from './pages/Generate'
+import { Knowledge } from './pages/Knowledge'
+import { Review } from './pages/Review'
+import { Statistics } from './pages/Statistics'
+import { Settings } from './pages/Settings'
+import { AiSettings } from './pages/AiSettings'
+import { AiSessionProvider } from './data/aiSession'
+import { AuthProvider, useAuth } from './data/auth'
+import { AuthPage } from './pages/Auth'
+import { Account } from './pages/Account'
+import { isCloudReady, pullCloud, pushCards, pushLocalData, pushReviews } from './data/cloudSync'
+import { downloadPoster } from './data/posterPng'
+import { VisualPoster } from './components/VisualPoster'
+import type { VisualCard } from './data/visualLayout'
+import type { GenerationJob } from './data/repository'
+
+function Navigation({ mobile = false, current }: { mobile?: boolean; current: string }) {
+  return <nav className={mobile ? 'mobile-nav' : 'desktop-nav'} aria-label={mobile ? '移动导航' : '主导航'}>
+    {pages.map(({ id, icon: Icon, title, short }) => <a key={id} href={'#/' + id} aria-current={current === id ? 'page' : undefined}><Icon size={19} strokeWidth={1.85} /><span>{mobile ? short : title}</span></a>)}
+  </nav>
+}
+
+export function App() { return <AuthProvider><AiSessionProvider><AuthGate /></AiSessionProvider></AuthProvider> }
+function AuthGate() {
+  const auth = useAuth()
+  if (!auth.loading) {
+    const active = auth.user?.id ?? ''
+    if (localStorage.getItem('zhiyi-active-user') !== active) {
+      if (active) localStorage.setItem('zhiyi-active-user', active)
+      else localStorage.removeItem('zhiyi-active-user')
+    }
+  }
+  if (auth.loading) return <main className="auth-screen"><section className="auth-card panel"><p>正在检查登录状态…</p></section></main>
+  if (!auth.user) return <AuthPage />
+  return <Workspace />
+}
+
+function Workspace() {
+  const auth = useAuth()
+  const [page, setPage] = useState(getPage)
+  const [cards, setCards] = useState<KnowledgeCard[]>([])
+  const [reviews, setReviews] = useState<ReviewRecord[]>([])
+  const [loadError, setLoadError] = useState('')
+  const [openCard, setOpenCard] = useState<KnowledgeCard>()
+  const [editVisual, setEditVisual] = useState<VisualCard>()
+  const [keepGeneration, setKeepGeneration] = useState(() => getPage().id === 'generate')
+  const [posterUrl, setPosterUrl] = useState('')
+  const [posterError, setPosterError] = useState('')
+  const [syncMessage, setSyncMessage] = useState('')
+  const dialog = useRef<HTMLDialogElement>(null)
+  const refresh = useCallback(async () => {
+    try {
+      const [nextCards, nextReviews] = await Promise.all([repository.listCards(), repository.listReviews()])
+      setCards(nextCards); setReviews(nextReviews); setLoadError('')
+    } catch (reason) { setLoadError(reason instanceof Error ? reason.message : '读取本地数据失败。') }
+  }, [])
+  useEffect(() => { void refresh() }, [refresh])
+  useEffect(() => {
+    if (!auth.user || !isCloudReady()) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const cloud = await pullCloud(auth.user!.id)
+        const localCards = await repository.listCards(true)
+        const localReviews = await repository.listReviews()
+        if (!cloud.cards.length && (localCards.length || localReviews.length) && !localStorage.getItem('zhiyi-cloud-migration-' + auth.user!.id)) {
+          if (window.confirm(`检测到本机已有 ${localCards.length} 张知识卡和 ${localReviews.length} 条复习记录，是否迁移到当前账号？`)) {
+            await pushLocalData(auth.user!.id, localCards, localReviews, await repository.listCourses(), await repository.listTags())
+          }
+          localStorage.setItem('zhiyi-cloud-migration-' + auth.user!.id, 'done')
+        } else if (cloud.cards.length) {
+          await repository.mergeCloudData(cloud)
+          if (!cancelled) await refresh()
+        }
+      } catch { if (!cancelled) setSyncMessage('云端同步暂不可用，本机数据仍保留。') }
+    })()
+    return () => { cancelled = true }
+  }, [auth.user, refresh])
+  useEffect(() => {
+    function onNavigate() {
+      const next = getPage()
+      setPage(next)
+      if (next.id === 'generate') setKeepGeneration(true)
+      else if (next.id !== 'ai-settings') { setKeepGeneration(false); setEditVisual(undefined) }
+      setOpenCard(undefined)
+      window.scrollTo(0, 0)
+    }
+    window.addEventListener('hashchange', onNavigate)
+    return () => window.removeEventListener('hashchange', onNavigate)
+  }, [])
+  useEffect(() => { document.title = page.title + ' · 知忆 AI' }, [page])
+  useEffect(() => {
+    const element = dialog.current
+    if (openCard && element && !element.open) element.showModal()
+    if (!openCard && element?.open) element.close()
+  }, [openCard])
+  useEffect(() => {
+    let live = true
+    let url = ''
+    if (openCard?.visual) void repository.getPoster(openCard.id).then((blob) => {
+      if (live && blob) { url = URL.createObjectURL(blob); setPosterUrl(url) }
+    }).catch((reason) => { if (live) setPosterError(reason instanceof Error ? reason.message : '读取图片失败。') })
+    return () => { live = false; if (url) URL.revokeObjectURL(url); setPosterUrl(''); setPosterError('') }
+  }, [openCard])
+
+  async function saveCard(card: KnowledgeCard) {
+    await repository.saveCard(card)
+    await refresh()
+    if (auth.user && isCloudReady()) { try { await pushCards(auth.user.id, await repository.listCards(true)); setSyncMessage('已同步到云端。') } catch { setSyncMessage('本地已保存，云端同步失败。') } }
+  }
+  async function saveVisualCards(entries: { card: VisualCard; png: Blob }[], job: GenerationJob) {
+    await repository.saveVisualCards(entries, job)
+    await refresh()
+    if (auth.user && isCloudReady()) { try { await pushCards(auth.user.id, await repository.listCards(true)); setSyncMessage('已同步到云端。') } catch { setSyncMessage('本地已保存，云端同步失败。') } }
+  }
+
+  return <div className="app-shell">
+    <a className="skip-link" href="#main-content" onClick={(event) => { event.preventDefault(); document.getElementById('main-content')?.focus() }}>跳到主要内容</a>
+    <aside className="sidebar">
+      <a className="brand" href="#/dashboard"><span className="brand-mark"><Cloud small /></span><span><strong>知忆 AI</strong><small>ZHIYI AI</small></span></a>
+      <Navigation current={page.id} />
+      <div className="sidebar-bottom"><a href="#/generate" className="shortcut"><span className="icon-tile lilac"><BookOpen size={17} /></span><span>整理学习资料</span><ArrowRight size={15} /></a><p>知忆 AI <span>v0.2.0</span></p></div>
+    </aside>
+    <div className="workspace">
+      <header className="topbar"><a className="mobile-brand" href="#/dashboard"><span className="brand-mark"><Cloud small /></span><strong>知忆 AI</strong></a><span className="topbar-title">{page.title}</span><span className="topbar-actions">{syncMessage && <span className="sync-note">{syncMessage}</span>}<a className="demo-badge" href="#/account"><FlaskConical size={15} /> {auth.user ? String(auth.user.user_metadata?.username ?? '个人中心') : '本机数据'}</a></span></header>
+      <main id="main-content" className="main-content" tabIndex={-1}>
+        {loadError && <p className="error-note storage-error" role="alert">{loadError} 你的数据未被清除，可稍后重试。</p>}
+        {page.id === 'dashboard' && <Dashboard cards={cards} reviews={reviews} onOpen={(id) => { const card = cards.find((item) => item.id === id); if (card) setOpenCard(card) }} />}
+        {(page.id === 'generate' || (page.id === 'ai-settings' && keepGeneration)) && <div hidden={page.id !== 'generate'}>
+          <Generate key={editVisual?.id ?? 'new-generation'} initial={editVisual} active={page.id === 'generate'} onSave={saveVisualCards} />
+        </div>}
+        {page.id === 'knowledge' && <Knowledge cards={cards} onOpen={(id) => { const card = cards.find((item) => item.id === id); if (card) setOpenCard(card) }} onSave={saveCard} onDelete={async (id) => { await repository.softDeleteCard(id); await refresh() }} />}
+        {page.id === 'review' && <Review cards={cards} records={reviews} onSaveReview={async (record, mastery) => {
+          const card = (await repository.listCards()).find((item) => item.id === record.cardId)
+          if (!card) throw new Error('这张知识卡已不存在，请刷新后重试。')
+          card.mastery = mastery; card.updatedAt = new Date().toISOString()
+          await repository.saveReview(record, card)
+          await refresh()
+          if (auth.user && isCloudReady()) { try { await pushReviews(auth.user.id, await repository.listReviews()); setSyncMessage('复习记录已同步。') } catch { setSyncMessage('复习已保存本机，云端同步失败。') } }
+        }} />}
+        {page.id === 'statistics' && <Statistics cards={cards} reviews={reviews} />}
+        {page.id === 'settings' && <Settings />}
+        {page.id === 'ai-settings' && <AiSettings />}
+        {page.id === 'account' && <Account />}
+      </main>
+    </div>
+    <Navigation mobile current={page.id} />
+    <dialog ref={dialog} className="card-dialog" aria-labelledby="card-title" onClose={() => setOpenCard(undefined)}>
+      {openCard && <><span className={'icon-tile ' + openCard.color}><BookOpen size={20} /></span><div className="tag-list"><span className="tag">{openCard.course}</span>{openCard.tags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div><h2 id="card-title">{openCard.title}</h2>{openCard.visual && <div className="saved-poster">{posterUrl ? <img src={posterUrl} alt={openCard.title + ' 已保存的 PNG'} /> : <VisualPoster card={openCard as VisualCard} />}</div>}<p>{openCard.body}</p><p><strong>知识点：</strong>{openCard.knowledgePoint}</p><div className="soft-box"><strong>记忆提示</strong><p>{openCard.tip}</p></div><details className="data-details"><summary>{openCard.question || '自测问题'}</summary><p>{openCard.answer}</p>{openCard.explanation && <p>{openCard.explanation}</p>}</details>{posterError && <p className="error-note">{posterError}</p>}{openCard.visual && <div className="form-footer"><button type="button" className="button secondary" onClick={async () => { const png = await repository.getPoster(openCard.id); if (png) downloadPoster(png, openCard.title); else setPosterError('此卡片还没有已保存的图片，请重新编辑并保存。') }}>再次导出 PNG</button><button type="button" className="button primary" onClick={() => { setEditVisual(openCard as VisualCard); setOpenCard(undefined); window.location.hash = '#/generate' }}>重新编辑版式</button></div>}<small className="muted">创建于 {new Date(openCard.createdAt).toLocaleString()}</small><form method="dialog"><button type="submit" className="button secondary">关闭详情</button></form></>}
+    </dialog>
+  </div>
+}
