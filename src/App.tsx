@@ -1,5 +1,6 @@
 import { ArrowRight, BookOpen, FlaskConical } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { Cloud } from './components/Cloud'
 import { repository } from './data/repository'
 import type { KnowledgeCard, ReviewRecord } from './data/models'
@@ -16,10 +17,51 @@ import { AuthProvider, useAuth } from './data/auth'
 import { AuthPage } from './pages/Auth'
 import { Account } from './pages/Account'
 import { isCloudReady, pullCloud, pushCards, pushLocalData, pushReviews } from './data/cloudSync'
-import { downloadPoster } from './data/posterPng'
 import { VisualPoster } from './components/VisualPoster'
+import { exportVisualCard } from './components/exportVisualCard'
+import { posterPng, downloadPoster } from './data/posterPng'
 import type { VisualCard } from './data/visualLayout'
 import type { GenerationJob } from './data/repository'
+
+function fromBase64Url(value: string) {
+  if (!/^[A-Za-z0-9_-]+$/.test(value) || value.length > 40_000) throw new Error('分享链接无效或过长。')
+  const base64 = value.replace(/-/g, '+').replace(/_/g, '/')
+  return JSON.parse(decodeURIComponent(escape(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='))))) as KnowledgeCard
+}
+function toBase64Url(card: KnowledgeCard) {
+  return btoa(unescape(encodeURIComponent(JSON.stringify(card)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
+}
+
+function SharePage() {
+  const [card, setCard] = useState<KnowledgeCard>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    try {
+      const payload = new URLSearchParams(location.search).get('share')
+      if (!payload) throw new Error('分享链接中没有知识卡内容。')
+      const value = fromBase64Url(payload)
+      if (!value || typeof value.title !== 'string' || typeof value.body !== 'string' || typeof value.question !== 'string' || typeof value.answer !== 'string') throw new Error('分享内容结构无效。')
+      setCard(value)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : '无法读取分享的知识卡。') }
+  }, [])
+  async function saveImage() {
+    if (!card || busy) return
+    setBusy(true); setError('')
+    try {
+      let png: Blob
+      if (card.visual) png = await exportVisualCard(card as VisualCard)
+      else png = await posterPng(renderToStaticMarkup(<SharedCardPoster card={card} />), 720, 960)
+      downloadPoster(png, card.title)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : '生成图片失败。') }
+    finally { setBusy(false) }
+  }
+  return <main className="public-share"><header className="share-brand"><span className="brand-mark"><Cloud small /></span><div><strong>知忆 AI</strong><small>知识卡分享</small></div></header>{error && !card ? <section className="panel share-panel"><h1>无法打开分享内容</h1><p>{error}</p></section> : card && <article className="panel share-panel"><span className="tag">{card.course || '学习知识卡'}</span><h1>{card.title}</h1>{card.visual && <div className="share-poster"><VisualPoster card={card as VisualCard} /></div>}<p className="share-body">{card.body}</p>{card.knowledgePoint && <section className="share-section"><h2>知识点</h2><p>{card.knowledgePoint}</p></section>}{card.explanation && <section className="share-section"><h2>解释</h2><p>{card.explanation}</p></section>}{card.tip && <section className="share-section"><h2>记忆提示</h2><p>{card.tip}</p></section>}<details className="data-details"><summary>{card.question || '复习问题'}</summary><p>{card.answer}</p>{card.explanation && <p>{card.explanation}</p>}</details>{error && <p className="error-note" role="alert">{error}</p>}<button className="button primary" disabled={busy} onClick={() => void saveImage()}>{busy ? '正在生成图片…' : '下载 PNG 知识卡'}</button><p className="share-note">收到链接的人都可以查看此卡片。此分享不包含你的账号和其他学习记录。</p></article>}</main>
+}
+
+function SharedCardPoster({ card }: { card: KnowledgeCard }) {
+  return <svg viewBox="0 0 720 960" width="720" height="960" xmlns="http://www.w3.org/2000/svg" fontFamily={'"Microsoft YaHei", sans-serif'}><rect width="720" height="960" fill="#faf8f2"/><rect x="28" y="28" width="664" height="904" rx="28" fill="#fffefa" stroke="#d8e6da" strokeWidth="3"/><text x="60" y="100" fontSize="25" fill="#46715b">知忆 AI · 知识卡</text><foreignObject x="60" y="140" width="600" height="110"><div style={{fontSize:34,fontWeight:700,color:'#27382e'}}>{card.title}</div></foreignObject><foreignObject x="60" y="280" width="600" height="450"><div style={{fontSize:25,lineHeight:1.55,color:'#39463f',whiteSpace:'pre-wrap'}}>{card.body}</div></foreignObject><foreignObject x="60" y="750" width="600" height="150"><div style={{fontSize:20,lineHeight:1.5,color:'#56665c'}}>{card.question}<br/>{card.answer}</div></foreignObject></svg>
+}
 
 function Navigation({ mobile = false, current }: { mobile?: boolean; current: string }) {
   return <nav className={mobile ? 'mobile-nav' : 'desktop-nav'} aria-label={mobile ? '移动导航' : '主导航'}>
@@ -30,6 +72,7 @@ function Navigation({ mobile = false, current }: { mobile?: boolean; current: st
 export function App() { return <AuthProvider><AiSessionProvider><AuthGate /></AiSessionProvider></AuthProvider> }
 function AuthGate() {
   const auth = useAuth()
+  if (new URLSearchParams(location.search).has('share')) return <SharePage />
   if (!auth.loading) {
     const active = auth.user?.id ?? ''
     if (localStorage.getItem('zhiyi-active-user') !== active) {
@@ -54,6 +97,7 @@ function Workspace() {
   const [posterUrl, setPosterUrl] = useState('')
   const [posterError, setPosterError] = useState('')
   const [syncMessage, setSyncMessage] = useState('')
+  const [shareMessage, setShareMessage] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   const refresh = useCallback(async () => {
     try {
@@ -153,7 +197,11 @@ function Workspace() {
     </div>
     <Navigation mobile current={page.id} />
     <dialog ref={dialog} className="card-dialog" aria-labelledby="card-title" onClose={() => setOpenCard(undefined)}>
-      {openCard && <><span className={'icon-tile ' + openCard.color}><BookOpen size={20} /></span><div className="tag-list"><span className="tag">{openCard.course}</span>{openCard.tags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div><h2 id="card-title">{openCard.title}</h2>{openCard.visual && <div className="saved-poster">{posterUrl ? <img src={posterUrl} alt={openCard.title + ' 已保存的 PNG'} /> : <VisualPoster card={openCard as VisualCard} />}</div>}<p>{openCard.body}</p><p><strong>知识点：</strong>{openCard.knowledgePoint}</p><div className="soft-box"><strong>记忆提示</strong><p>{openCard.tip}</p></div><details className="data-details"><summary>{openCard.question || '自测问题'}</summary><p>{openCard.answer}</p>{openCard.explanation && <p>{openCard.explanation}</p>}</details>{posterError && <p className="error-note">{posterError}</p>}{openCard.visual && <div className="form-footer"><button type="button" className="button secondary" onClick={async () => { const png = await repository.getPoster(openCard.id); if (png) downloadPoster(png, openCard.title); else setPosterError('此卡片还没有已保存的图片，请重新编辑并保存。') }}>再次导出 PNG</button><button type="button" className="button primary" onClick={() => { setEditVisual(openCard as VisualCard); setOpenCard(undefined); window.location.hash = '#/generate' }}>重新编辑版式</button></div>}<small className="muted">创建于 {new Date(openCard.createdAt).toLocaleString()}</small><form method="dialog"><button type="submit" className="button secondary">关闭详情</button></form></>}
+      {openCard && <><span className={'icon-tile ' + openCard.color}><BookOpen size={20} /></span><div className="tag-list"><span className="tag">{openCard.course}</span>{openCard.tags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div><h2 id="card-title">{openCard.title}</h2>{openCard.visual && <div className="saved-poster">{posterUrl ? <img src={posterUrl} alt={openCard.title + ' 已保存的 PNG'} /> : <VisualPoster card={openCard as VisualCard} />}</div>}<p>{openCard.body}</p><p><strong>知识点：</strong>{openCard.knowledgePoint}</p><div className="soft-box"><strong>记忆提示</strong><p>{openCard.tip}</p></div><details className="data-details"><summary>{openCard.question || '自测问题'}</summary><p>{openCard.answer}</p>{openCard.explanation && <p>{openCard.explanation}</p>}</details>{posterError && <p className="error-note">{posterError}</p>}{shareMessage && <p className="success-note">{shareMessage}</p>}<div className="form-footer"><button type="button" className="button secondary" onClick={async () => {
+        if (!window.confirm('任何拿到此链接的人都能查看这张卡的标题、正文、解释和复习问答。继续生成分享链接？')) return
+        try { const payload = toBase64Url(openCard); if (payload.length > 40_000) throw new Error('卡片内容太长，请导出 PNG 图片后发送。'); const url = location.origin + location.pathname + '?share=' + payload; await navigator.clipboard.writeText(url); setShareMessage('公开分享链接已复制。任何拿到链接的人都可以查看此卡片。') }
+        catch (reason) { setPosterError(reason instanceof Error ? reason.message : '复制分享链接失败。') }
+      }}>复制分享链接</button>{openCard.visual && <><button type="button" className="button secondary" onClick={async () => { const png = await repository.getPoster(openCard.id); if (png) downloadPoster(png, openCard.title); else setPosterError('此卡片还没有已保存的图片，请重新编辑并保存。') }}>再次导出 PNG</button><button type="button" className="button primary" onClick={() => { setEditVisual(openCard as VisualCard); setOpenCard(undefined); window.location.hash = '#/generate' }}>重新编辑版式</button></>}</div><small className="muted">创建于 {new Date(openCard.createdAt).toLocaleString()}</small><form method="dialog"><button type="submit" className="button secondary">关闭详情</button></form></>}
     </dialog>
   </div>
 }

@@ -92,3 +92,5 @@ IndexedDB 是浏览器阶段的本地存储实现，不是未来 Windows/Android
 仓库包含 GitHub Actions 部署工作流。推送到 `main` 后，在线地址为 [https://alan-xili.github.io/knowledge/](https://alan-xili.github.io/knowledge/)。
 
 Pages 只托管静态前端。每位同学打开后需要在自己的浏览器注册本机账号，知识卡和复习记录保存在各自浏览器中。你电脑里的 IndexedDB 数据不会随网址公开，也不会自动出现在同学的浏览器中。AI 图片识别和本机 Node 服务需要部署后端后才能在公网使用。
+
+在知识卡详情中点击「复制分享链接」，确认后可以把单张卡的公开链接发给同学。分享链接内含这张卡的结构化内容，任何获得链接的人都能查看。链接页面可以下载 PNG，链接不会包含账号或其他卡片。不要分享私人或敏感学习资料。
