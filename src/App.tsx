@@ -60,7 +60,14 @@ function SharePage() {
 }
 
 function SharedCardPoster({ card }: { card: KnowledgeCard }) {
-  return <svg viewBox="0 0 720 960" width="720" height="960" xmlns="http://www.w3.org/2000/svg" fontFamily={'"Microsoft YaHei", sans-serif'}><rect width="720" height="960" fill="#faf8f2"/><rect x="28" y="28" width="664" height="904" rx="28" fill="#fffefa" stroke="#d8e6da" strokeWidth="3"/><text x="60" y="100" fontSize="25" fill="#46715b">知忆 AI · 知识卡</text><foreignObject x="60" y="140" width="600" height="110"><div style={{fontSize:34,fontWeight:700,color:'#27382e'}}>{card.title}</div></foreignObject><foreignObject x="60" y="280" width="600" height="450"><div style={{fontSize:25,lineHeight:1.55,color:'#39463f',whiteSpace:'pre-wrap'}}>{card.body}</div></foreignObject><foreignObject x="60" y="750" width="600" height="150"><div style={{fontSize:20,lineHeight:1.5,color:'#56665c'}}>{card.question}<br/>{card.answer}</div></foreignObject></svg>
+  const lines = (text: string, limit: number) => {
+    const output: string[] = []
+    for (const paragraph of text.split(/\r?\n/)) for (let i = 0; i < paragraph.length; i += limit) output.push(paragraph.slice(i, i + limit))
+    return output
+  }
+  const body = lines(card.body + (card.knowledgePoint ? '\n知识点：' + card.knowledgePoint : '') + (card.explanation ? '\n解释：' + card.explanation : '') + (card.tip ? '\n记忆提示：' + card.tip : ''), 36).slice(0, 17)
+  const question = lines(card.question + '\n' + card.answer, 38).slice(0, 5)
+  return <svg viewBox="0 0 720 960" width="720" height="960" xmlns="http://www.w3.org/2000/svg" fontFamily={'Microsoft YaHei, sans-serif'}><rect width="720" height="960" fill="#faf8f2"/><rect x="28" y="28" width="664" height="904" rx="28" fill="#fffefa" stroke="#d8e6da" strokeWidth="3"/><text x="60" y="100" fontSize="25" fill="#46715b">知忆 AI · 知识卡</text><text x="60" y="164" fontSize="34" fontWeight="700" fill="#27382e">{lines(card.title, 24).slice(0, 2).map((line, i) => <tspan key={i} x="60" dy={i ? 44 : 0}>{line}</tspan>)}</text><rect x="52" y="220" width="616" height="500" rx="18" fill="#edf4eb"/><text x="78" y="270" fontSize="24" fill="#39463f">{body.map((line, i) => <tspan key={i} x="78" dy={i ? 27 : 0}>{line}</tspan>)}</text><rect x="52" y="750" width="616" height="150" rx="18" fill="#eee8f8"/><text x="78" y="795" fontSize="19" fill="#443951">{question.map((line, i) => <tspan key={i} x="78" dy={i ? 25 : 0}>{line}</tspan>)}</text></svg>
 }
 
 function Navigation({ mobile = false, current }: { mobile?: boolean; current: string }) {
