@@ -17,7 +17,7 @@ type AuthContextValue = {
 }
 const Context = createContext<AuthContextValue | null>(null)
 
-type AccountRecord = { username: string; normalized: string; salt: string; passwordHash: string; id: string; createdAt: string }
+type AccountRecord = { username: string; normalized: string; salt: string; passwordHash: string; id: string; createdAt: string; failedAttempts?: number; lockedUntil?: number }
 function accountDb() {
   return new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open('zhiyi-local-accounts', 1)
@@ -64,7 +64,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const db = await accountDb()
       try {
         const record = await new Promise<AccountRecord | undefined>((resolve, reject) => { const request = db.transaction('accounts').objectStore('accounts').get(normalized); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error) })
-        if (!record || encode(await derive(password, decode(record.salt))) !== record.passwordHash) throw new Error('账号或密码不正确。')
+        if (!record) throw new Error('账号或密码不正确。')
+        if (record.lockedUntil && record.lockedUntil > Date.now()) throw new Error('登录尝试次数过多，请稍后重试。')
+        record.lockedUntil = undefined
+        if (encode(await derive(password, decode(record.salt))) !== record.passwordHash) {
+          record.failedAttempts = (record.failedAttempts ?? 0) + 1
+          if (record.failedAttempts >= 5) { record.failedAttempts = 0; record.lockedUntil = Date.now() + 60_000 }
+          const tx = db.transaction('accounts', 'readwrite'); tx.objectStore('accounts').put(record)
+          await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error) })
+          throw new Error(record.lockedUntil ? '连续输错 5 次，账号已暂时锁定 1 分钟。' : '账号或密码不正确。')
+        }
+        record.failedAttempts = 0; record.lockedUntil = undefined
+        const reset = db.transaction('accounts', 'readwrite'); reset.objectStore('accounts').put(record)
+        await new Promise<void>((resolve, reject) => { reset.oncomplete = () => resolve(); reset.onerror = () => reject(reset.error); reset.onabort = () => reject(reset.error) })
         localStorage.setItem('zhiyi-local-session', record.id); setUser(localUser(record))
       } finally { db.close() }
     },
