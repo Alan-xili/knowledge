@@ -2,5 +2,5 @@ declare module '*?url' {
   const url: string
   export default url
 }
-interface ImportMetaEnv { readonly VITE_SUPABASE_URL?: string; readonly VITE_SUPABASE_ANON_KEY?: string }
+interface ImportMetaEnv { readonly VITE_SUPABASE_URL?: string; readonly VITE_SUPABASE_ANON_KEY?: string; readonly VITE_ZHIYI_API_URL?: string }
 interface ImportMeta { readonly env: ImportMetaEnv }

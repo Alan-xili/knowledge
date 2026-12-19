@@ -60,6 +60,7 @@ export function AiSettings() {
 
   return <>
     <div className="page-heading"><h1>AI 模型设置</h1><p>选择 OpenAI 官方 API、OpenAI 兼容中转站或 DeepSeek，为图片转写和知识提取配置 API Key。</p></div>
+    {ai.service === 'offline' && <p className="error-note" role="alert">网页已打开，但 AI 后端没有连接。GitHub Pages 只能托管前端，不能直接测试 API 或保存密钥。请启动本机 `npm.cmd run dev`，或在部署平台配置 `VITE_ZHIYI_API_URL` 指向远程 Node 后端。</p>}
     <div className="page-columns ai-settings">
       <section className="panel section-panel">
         <SectionHead title="连接配置" action={<span className="icon-tile lilac"><KeyRound size={19} /></span>} />

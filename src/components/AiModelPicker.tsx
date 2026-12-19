@@ -16,7 +16,7 @@ export function AiModelPicker({ disabled = false }: { disabled?: boolean }) {
         <datalist id="compat-model-options">{ai.modelsFetched.map((id) => <option key={id} value={id} />)}</datalist>
       </label>
       : <label className="field"><span>模型</span>
-        <select aria-label="模型" value={ai.model} disabled={disabled || !ai.catalog} onChange={(event) => ai.selectModel(event.target.value)}>
+        <select aria-label="模型" value={ai.model} disabled={disabled} onChange={(event) => ai.selectModel(event.target.value)}>
           {ai.catalog?.[ai.provider].models.map(({ id }) => <option key={id} value={id}>{id}</option>) ?? <option value={ai.model}>{ai.model}</option>}
         </select>
       </label>}

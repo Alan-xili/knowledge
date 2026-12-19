@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { aiApi, providerNames, type AiRequest, type ModelCatalog, type ProviderId, type StorageStatus, type TestedConnection, type OpenAiMode, type ApiProtocol } from './aiClient'
+import { aiApi, fallbackCatalog, providerNames, type AiRequest, type ModelCatalog, type ProviderId, type StorageStatus, type TestedConnection, type OpenAiMode, type ApiProtocol } from './aiClient'
 
 const defaultModels = { openai: 'gpt-4.1', deepseek: 'deepseek-flash' } as const
 
@@ -15,7 +15,7 @@ function useSessionState() {
   const [models, setModels] = useState<Record<ProviderId, string>>({ ...defaultModels })
   const [keys, setKeys] = useState<Partial<Record<ProviderId, string>>>({})
   const [tests, setTests] = useState<Partial<Record<ProviderId, TestedConnection>>>({})
-  const [catalog, setCatalog] = useState<ModelCatalog>()
+  const [catalog, setCatalog] = useState<ModelCatalog>(fallbackCatalog)
   const [storage, setStorage] = useState<StorageStatus>()
   const [service, setService] = useState<'loading' | 'online' | 'offline'>('loading')
 
@@ -45,7 +45,7 @@ function useSessionState() {
         })
         if (sorted[0]) setProvider(sorted[0])
       }).catch(() => { if (!controller.signal.aborted) setStorage({ available: false, profiles: {} }) })
-    }).catch(() => { if (!controller.signal.aborted) setService('offline') })
+    }).catch(() => { if (!controller.signal.aborted) { setCatalog(fallbackCatalog); setService('offline') } })
     return () => controller.abort()
   }, [])
 

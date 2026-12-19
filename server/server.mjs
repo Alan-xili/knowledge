@@ -14,7 +14,9 @@ import { checkArithmetic } from './math-check.mjs'
 
 const maxImage = 12 * 1024 * 1024
 const types = new Set(['image/jpeg', 'image/png', 'image/webp'])
-const host = '127.0.0.1'
+const host = process.env.HOST || '127.0.0.1'
+const publicServer = process.env.ZHIYI_PUBLIC_SERVER === '1'
+const allowedOrigins = new Set((process.env.CORS_ORIGINS || '').split(',').map((item) => item.trim()).filter(Boolean))
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' }
 const probeSchema = { type: 'object', additionalProperties: false, required: ['ok'], properties: { ok: { type: 'boolean' } } }
@@ -139,6 +141,14 @@ export function createAppServer({ credentials = createCredentialStore(), transpo
   let count = 0
   let windowStart = 0
   const server = createServer({ requestTimeout: 120_000, headersTimeout: 15_000 }, (req, res) => {
+    const requestOrigin = req.headers.origin
+    if (publicServer && requestOrigin && allowedOrigins.has(requestOrigin)) {
+      res.setHeader('access-control-allow-origin', requestOrigin)
+      res.setHeader('access-control-allow-methods', 'GET,POST,OPTIONS')
+      res.setHeader('access-control-allow-headers', 'content-type,authorization,x-zhiyi-app,x-zhiyi-provider,x-zhiyi-model,x-zhiyi-openai-mode,x-zhiyi-base-url,x-zhiyi-protocol,x-zhiyi-credential')
+      res.setHeader('access-control-max-age', '600')
+      res.setHeader('vary', 'Origin')
+    }
     const requestId = randomUUID()
     const client = new AbortController()
     res.on('close', () => { if (!res.writableEnded) client.abort() })
@@ -151,16 +161,18 @@ export function createAppServer({ credentials = createCredentialStore(), transpo
   async function route(req, res, requestId, clientSignal) {
     const ports = new Set([String(server.address()?.port), '5173'])
     const hostPattern = /^(?:127\.0\.0\.1|localhost):(\d+)$/
-    const validHost = (value) => ports.has(hostPattern.exec(value ?? '')?.[1])
+    const validHost = (value) => publicServer ? typeof value === 'string' && /^[^\s/:]+(?::\d+)?$/.test(value) : ports.has(hostPattern.exec(value ?? '')?.[1])
     const origin = req.headers.origin
-    if (!validHost(req.headers.host) || (origin && (!origin.startsWith('http://') || origin.slice(7) !== req.headers.host))) {
+    const validOrigin = !origin || (publicServer ? allowedOrigins.has(origin) : origin.startsWith('http://') && origin.slice(7) === req.headers.host)
+    if (!validHost(req.headers.host) || !validOrigin) {
       throw new AiError('origin', '请求来源未获允许。', 403)
     }
 
     const path = new URL(req.url, 'http://localhost').pathname
+    if (req.method === 'OPTIONS' && publicServer) { res.writeHead(204); res.end(); return }
     if (req.method === 'GET' && path === '/api/health') return json(res, 200, { status: 'ok', providers })
     if (req.method === 'POST' && path.startsWith('/api/')) {
-      if (req.headers['x-zhiyi-app'] !== '1' || req.headers['sec-fetch-site'] === 'cross-site') throw new AiError('origin', '请求来源未获允许。', 403)
+      if (req.headers['x-zhiyi-app'] !== '1' || (!publicServer && req.headers['sec-fetch-site'] === 'cross-site')) throw new AiError('origin', '请求来源未获允许。', 403)
       const now = Date.now()
       if (now - windowStart >= 60_000) { windowStart = now; count = 0 }
       if (++count > 60) throw new AiError('rate_limit', '本机请求过于频繁，请稍后重试。', 429, true)

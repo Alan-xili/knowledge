@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: zhiyi-ai-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: node server/server.mjs
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: ZHIYI_PUBLIC_SERVER
+        value: '1'
+      - key: CORS_ORIGINS
+        value: https://alan-xili.github.io

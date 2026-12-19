@@ -93,4 +93,6 @@ IndexedDB 是浏览器阶段的本地存储实现，不是未来 Windows/Android
 
 Pages 只托管静态前端。每位同学打开后需要在自己的浏览器注册本机账号，知识卡和复习记录保存在各自浏览器中。你电脑里的 IndexedDB 数据不会随网址公开，也不会自动出现在同学的浏览器中。AI 图片识别和本机 Node 服务需要部署后端后才能在公网使用。
 
+如果 GitHub 页面显示模型但 API 测试不可用，是因为远程 Node 后端尚未连接。部署 Render 后端并在 GitHub Actions 变量中设置 `VITE_ZHIYI_API_URL`，再重新发布 Pages。详细步骤见 [GitHub Pages 与 AI 后端](docs/github-pages-ai-backend.md)。
+
 在知识卡详情中点击「复制分享链接」，确认后可以把单张卡的公开链接发给同学。分享链接内含这张卡的结构化内容，任何获得链接的人都能查看。链接页面可以下载 PNG，链接不会包含账号或其他卡片。不要分享私人或敏感学习资料。

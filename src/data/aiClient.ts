@@ -1,5 +1,9 @@
 export type ProviderId = 'openai' | 'deepseek'
 export const providerNames: Record<ProviderId, string> = { openai: 'OpenAI', deepseek: 'DeepSeek' }
+export const fallbackCatalog: ModelCatalog = {
+  openai: { name: 'OpenAI', defaultModel: 'gpt-4.1', models: [{ id: 'gpt-4.1', vision: true, text: true, structured: 'schema' }, { id: 'gpt-4.1-mini', vision: true, text: true, structured: 'schema' }, { id: 'gpt-4.1-nano', vision: true, text: true, structured: 'schema' }] },
+  deepseek: { name: 'DeepSeek', defaultModel: 'deepseek-flash', models: [{ id: 'deepseek-flash', vision: true, text: true, structured: 'json' }, { id: 'deepseek-v4-pro', vision: false, text: true, structured: 'json' }] },
+}
 export interface ModelCapability { id: string; vision: boolean | 'unknown'; text: boolean; structured: 'schema' | 'json' }
 export type ModelCatalog = Record<ProviderId, { name: string; defaultModel: string; models: ModelCapability[] }>
 export type OpenAiMode = 'official' | 'compatible'
@@ -33,7 +37,8 @@ export async function aiApi<T>(
   if (body && !(body instanceof FormData)) headers.set('content-type', 'application/json')
   for (let attempt = 0; ; attempt++) {
     try {
-      const response = await fetch('/api/' + path, {
+      const configuredBase = (import.meta.env.VITE_ZHIYI_API_URL as string | undefined)?.trim().replace(/\/+$/, '')
+      const response = await fetch((configuredBase ? configuredBase + '/api/' : '/api/') + path, {
         method: path === 'health' ? 'GET' : 'POST', headers, signal,
         body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
         cache: 'no-store', redirect: 'error',
