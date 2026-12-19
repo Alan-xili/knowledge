@@ -86,3 +86,9 @@ IndexedDB 是浏览器阶段的本地存储实现，不是未来 Windows/Android
 可以把完整源码推送到 GitHub 作为项目仓库。当前 AI 服务依赖 Node.js 本机后端，数据默认保存在浏览器 IndexedDB，因此 GitHub Pages 不能直接运行完整应用。需要公开演示时，应另行部署支持 Node.js 的服务端并配置 Supabase；不要把 AI API Key 或 Supabase service_role key 放入前端或仓库。
 
 本机 Git 初始化、三次迭代提交和远程仓库发布步骤见 [GitHub 发布说明](docs/github-publishing.md) 和 [三次修改记录](docs/github-iterations.md)。
+
+## GitHub Pages 在线地址
+
+仓库包含 GitHub Actions 部署工作流。推送到 `main` 后，在线地址为 [https://alan-xili.github.io/knowledge/](https://alan-xili.github.io/knowledge/)。
+
+Pages 只托管静态前端。每位同学打开后需要在自己的浏览器注册本机账号，知识卡和复习记录保存在各自浏览器中。你电脑里的 IndexedDB 数据不会随网址公开，也不会自动出现在同学的浏览器中。AI 图片识别和本机 Node 服务需要部署后端后才能在公网使用。

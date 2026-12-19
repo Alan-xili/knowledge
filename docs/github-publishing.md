@@ -22,3 +22,11 @@ Git 第一次推送时按 Git Credential Manager 打开的浏览器流程授权�
 GitHub Repository 用于托管源码和提交历史。当前系统包括 `127.0.0.1:4174` Node AI 服务，所以 GitHub Pages 不能承载完整应用。仓库克隆后运行 `npm install` 和 `npm run dev` 可在本机运行。
 
 如需公网在线演示，需要部署支持 Node.js 的托管服务。公开 Supabase Project URL 和 anon key 可配置在托管平台环境变量中。AI 用户 Key 和 Supabase service_role key 不得放入前端构建参数或仓库。云端 Storage 尚未实现，现阶段私人图片仍保存在浏览器本机。
+
+## GitHub Pages
+
+仓库中的 `.github/workflows/deploy-pages.yml` 会在每次推送 `main` 后执行 `npm ci`、`npm run build`，再把 `dist/` 发布到 GitHub Pages。首次使用时打开仓库 Settings → Pages，在 Build and deployment 的 Source 中选择 **GitHub Actions**。部署完成后访问：
+
+`https://alan-xili.github.io/knowledge/`
+
+这个页面可以向同学分享前端界面。它不会读取你电脑的 IndexedDB，也不会显示你本机已经生成的卡片。要让同学看到同一张卡片，需要下一阶段增加云端卡片分享链接或 Supabase 数据同步，并设置访问权限。
